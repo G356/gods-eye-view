@@ -67,6 +67,8 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/CreditDisplay.js', '_staticCredits'],
     [ENGINE, 'Scene/CreditDisplay.js', '_currentFrameCredits'],
     [ENGINE, 'Scene/CreditDisplay.js', '_currentCesiumCredit'],
+    [ENGINE, 'Scene/Scene.js', '_globeHeight'],
+    [ENGINE, 'Scene/Scene.js', '_globeHeightDirty'],
     [ENGINE, 'Scene/Material.js', '_textures'],
     [ENGINE, 'Scene/Model/CustomShader.js', '_textureManager'],
   ];
@@ -235,7 +237,7 @@ test('private Cesium fields are reached only through internals.js', () => {
   const sources = walk(path.join(ROOT, 'src'), (name) =>
     /\.(js|vue)$/.test(name),
   )
-    .map((file) => path.relative(ROOT, file))
+    .map((file) => path.relative(ROOT, file).split(path.sep).join('/'))
     .filter((file) => file !== INTERNALS)
     .map((file) => [
       file,
