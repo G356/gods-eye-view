@@ -70,6 +70,8 @@ export function createTerrainHeights({
   // What changed in `cache` since `takeCacheChanges`, for a copy kept
   // elsewhere; kept only once a copy asks.
   let tracking = false;
+  /** Bumped on every store, eviction or import: what `cacheRevision` reads. */
+  let revision = 0;
   let cleared = false;
   const changed = new Set();
   const dropped = new Set();
@@ -138,6 +140,7 @@ export function createTerrainHeights({
    * @param {{ellipsoid: number, source: 'reearth'|'geoid-fallback', elevation?: number, retryAt?: number}} entry
    */
   function cacheStore(key, entry) {
+    revision++;
     let node = cache.get(key);
     if (node) unlink(node);
     else {
@@ -209,6 +212,7 @@ export function createTerrainHeights({
    * `takeCacheChanges`.
    */
   function importCacheChanges({ cleared: wasCleared, set, drop }) {
+    revision++;
     if (wasCleared) {
       cache.clear();
       oldest = newest = null;
@@ -304,6 +308,40 @@ export function createTerrainHeights({
       return cachedRealEllipsoidalGround(latIndex / 1000, lonIndex / 1000);
     const entry = cacheTouch(latKey * 1e8 + lonKey);
     return entry && entry.source === 'reearth' ? entry.ellipsoid : null;
+  }
+
+  /**
+   * The `cache` key `cachedRealEllipsoidalGroundAtCell(latIndex, lonIndex)`
+   * reads, for a caller that reads one cell many times: worked out once, it
+   * is handed back to {@link realEllipsoidalGroundByKey} on every read.
+   * @param {number} latIndex
+   * @param {number} lonIndex
+   * @returns {number|string}
+   */
+  function cellKeyAt(latIndex, lonIndex) {
+    const latKey = latIndex * 100;
+    const lonKey = lonIndex * 100;
+    if (
+      !(Math.abs(latKey) < CELL_INDEX_LIMIT) ||
+      !(Math.abs(lonKey) < CELL_INDEX_LIMIT)
+    )
+      return readKey(latIndex / 1000, lonIndex / 1000);
+    return latKey * 1e8 + lonKey;
+  }
+
+  /**
+   * `cachedRealEllipsoidalGroundAtCell` by a key from {@link cellKeyAt}: the
+   * same entry, read (and kept recent) the same way. The height is written to
+   * `out[0]`, not returned, so a reader per frame boxes no number for it.
+   * @param {number|string} key
+   * @param {Float64Array} out
+   * @returns {boolean} Whether a real height was written.
+   */
+  function realEllipsoidalGroundByKey(key, out) {
+    const entry = cacheTouch(key);
+    if (!entry || entry.source !== 'reearth') return false;
+    out[0] = entry.ellipsoid;
+    return true;
   }
 
   /**
@@ -531,10 +569,21 @@ export function createTerrainHeights({
     },
     { once: true },
   );
+  /**
+   * A number that changes whenever a cached ground answer does (stored,
+   * evicted or imported): a reader that kept heights rereads them only then.
+   */
+  function cacheRevision() {
+    return revision;
+  }
+
   return {
+    cacheRevision,
     cachedEllipsoidalGround,
     cachedRealEllipsoidalGround,
     cachedRealEllipsoidalGroundAtCell,
+    cellKeyAt,
+    realEllipsoidalGroundByKey,
     cachedRealOrthometricGround,
     resolveEllipsoidalGround,
     takeCacheChanges,
